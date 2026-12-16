@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- bóng đổ nhẹ của cuốn sổ -->
+    <path
+        android:fillColor="#000000"
+        android:fillAlpha="0.18"
+        android:pathData="M36,30 H72 A3,3 0 0 1 75,33 V79 A3,3 0 0 1 72,82 H36 A3,3 0 0 1 33,79 V33 A3,3 0 0 1 36,30 Z" />
+
+    <!-- bìa sổ -->
+    <path
+        android:fillColor="#FBF7EC"
+        android:pathData="M36,28 H72 A3,3 0 0 1 75,31 V77 A3,3 0 0 1 72,80 H36 A3,3 0 0 1 33,77 V31 A3,3 0 0 1 36,28 Z" />
+
+    <!-- gáy sổ -->
+    <path
+        android:fillColor="#E3D9BC"
+        android:pathData="M33,31 A3,3 0 0 1 36,28 H40 V80 H36 A3,3 0 0 1 33,77 Z" />
+
+    <!-- nhãn vàng -->
+    <path
+        android:fillColor="#F5B82E"
+        android:pathData="M46,37 H67 A1.5,1.5 0 0 1 68.5,38.5 V42.5 A1.5,1.5 0 0 1 67,44 H46 Z" />
+
+    <!-- các dòng kẻ -->
+    <path
+        android:fillColor="#0F766E"
+        android:fillAlpha="0.35"
+        android:pathData="M46,50 H66 V52 H46 Z M46,56 H56 V58 H46 Z M46,62 H54 V64 H46 Z" />
+
+    <!-- đồng xu -->
+    <path
+        android:fillColor="#FFC83D"
+        android:strokeColor="#0B6157"
+        android:strokeWidth="1.6"
+        android:pathData="M68,55 A13,13 0 1 1 68,81 A13,13 0 1 1 68,55 Z" />
+    <path
+        android:strokeColor="#E8A317"
+        android:strokeWidth="1"
+        android:pathData="M68,58 A10,10 0 1 1 68,78 A10,10 0 1 1 68,58 Z" />
+
+    <!-- mũi tên tăng trưởng (lãi) -->
+    <path
+        android:fillColor="#7A4B00"
+        android:pathData="M68,60.5 L74,67 H69.3 V75 H66.7 V67 H62 Z" />
+</vector>

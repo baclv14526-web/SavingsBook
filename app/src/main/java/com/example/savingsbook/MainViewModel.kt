@@ -1,0 +1,77 @@
+package com.example.savingsbook
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    private val repo = Repository(AppDatabase.get(app))
+
+    val banks = repo.banks.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val books = repo.activeBooks.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val trash = repo.trashBooks.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Thông báo ngắn hiển thị bằng Snackbar. */
+    val message = MutableStateFlow<String?>(null)
+
+    init {
+        viewModelScope.launch { repo.purgeExpired() }
+    }
+
+    private fun refreshReminders() = ReminderWorker.runNow(getApplication())
+
+    fun saveBank(b: Bank) = viewModelScope.launch { repo.saveBank(b) }
+
+    fun deleteBank(b: Bank) = viewModelScope.launch {
+        if (!repo.deleteBank(b)) {
+            message.value = "Không thể xóa: ngân hàng này còn sổ tiết kiệm (kể cả trong thùng rác)"
+        }
+    }
+
+    fun saveBook(b: SavingsBook) = viewModelScope.launch {
+        repo.saveBook(b)
+        refreshReminders()
+    }
+
+    fun setSettled(b: SavingsBook, v: Boolean) = viewModelScope.launch { repo.setSettled(b, v) }
+
+    fun moveToTrash(b: SavingsBook) = viewModelScope.launch {
+        repo.moveToTrash(b)
+        message.value = "Đã chuyển vào thùng rác (giữ $TRASH_DAYS ngày)"
+    }
+
+    fun restore(b: SavingsBook) = viewModelScope.launch {
+        repo.restore(b)
+        refreshReminders()
+        message.value = "Đã khôi phục"
+    }
+
+    fun deleteForever(b: SavingsBook) = viewModelScope.launch { repo.deleteForever(b) }
+
+    fun export(uri: Uri) = viewModelScope.launch(Dispatchers.IO) {
+        try {
+            val (b, k) = repo.snapshot()
+            Backup.write(getApplication(), uri, b, k)
+            message.value = "Đã xuất ${k.size} sổ, ${b.size} ngân hàng"
+        } catch (e: Exception) {
+            message.value = "Xuất thất bại: ${e.message}"
+        }
+    }
+
+    fun import(uri: Uri) = viewModelScope.launch(Dispatchers.IO) {
+        try {
+            val (b, k) = Backup.read(getApplication(), uri)
+            repo.replaceAll(b, k)
+            refreshReminders()
+            message.value = "Đã nhập ${k.size} sổ, ${b.size} ngân hàng"
+        } catch (e: Exception) {
+            message.value = "Nhập thất bại: ${e.message}"
+        }
+    }
+}
