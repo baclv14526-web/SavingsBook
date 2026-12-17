@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
 
     <queries>
-        <provider android:authority="com.android.calendar" />
+        <provider android:authorities="com.android.calendar" />
     </queries>
 
     <application
