@@ -177,3 +177,30 @@ class Repository(private val db: AppDatabase) {
         }
     }
 }
+
+enum class SortOrder(val label: String) {
+    NEWEST("Mới thêm nhất"),
+    OLDEST("Cũ nhất"),
+    MATURITY_SOON("Đáo hạn gần nhất"),
+    MATURITY_FAR("Đáo hạn xa nhất"),
+    AMOUNT_DESC("Số tiền lớn → nhỏ"),
+    AMOUNT_ASC("Số tiền nhỏ → lớn"),
+    RATE_DESC("Lãi suất cao → thấp"),
+    NAME_ASC("Tên A → Z");
+
+    fun comparator(): Comparator<SavingsBook> = when (this) {
+        NEWEST -> compareByDescending<SavingsBook> { it.id }
+        OLDEST -> compareBy<SavingsBook> { it.id }
+        MATURITY_SOON -> compareBy<SavingsBook> { it.maturityDate }
+        MATURITY_FAR -> compareByDescending<SavingsBook> { it.maturityDate }
+        AMOUNT_DESC -> compareByDescending<SavingsBook> { it.principal }
+        AMOUNT_ASC -> compareBy<SavingsBook> { it.principal }
+        RATE_DESC -> compareByDescending<SavingsBook> { it.interestRate }
+        NAME_ASC -> compareBy<SavingsBook> { it.name.lowercase() }
+    }
+
+    companion object {
+        fun from(name: String?): SortOrder =
+            values().firstOrNull { it.name == name } ?: MATURITY_SOON
+    }
+}

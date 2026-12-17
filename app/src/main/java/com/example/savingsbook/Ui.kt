@@ -40,6 +40,8 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -54,19 +56,23 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import java.time.LocalDate
@@ -86,7 +92,37 @@ fun AppNav(vm: MainViewModel = viewModel()) {
         }
     }
 
-    Scaffold(snackbarHost = { SnackbarHost(snack) }) { pad ->
+    val backStack by nav.currentBackStackEntryAsState()
+    val route = backStack?.destination?.route
+    val tabs = listOf(
+        Triple("home", "Sổ tiết kiệm", R.drawable.ic_tab_savings),
+        Triple("banks", "Ngân hàng", R.drawable.ic_tab_bank),
+        Triple("stats", "Thống kê", R.drawable.ic_tab_stats)
+    )
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snack) },
+        bottomBar = {
+            if (route == "home" || route == "banks" || route == "stats") {
+                NavigationBar {
+                    tabs.forEach { (r, label, icon) ->
+                        NavigationBarItem(
+                            selected = route == r,
+                            onClick = {
+                                nav.navigate(r) {
+                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = { Icon(painterResource(icon), contentDescription = label) },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+            }
+        }
+    ) { pad ->
         NavHost(nav, startDestination = "home", modifier = Modifier.padding(pad)) {
             composable("home") { HomeScreen(vm, nav) }
             composable(
@@ -94,6 +130,7 @@ fun AppNav(vm: MainViewModel = viewModel()) {
                 arguments = listOf(navArgument("id") { type = NavType.LongType })
             ) { e -> BookScreen(vm, e.arguments?.getLong("id") ?: 0L, nav) }
             composable("banks") { BanksScreen(vm, nav) }
+            composable("stats") { StatsScreen(vm) }
             composable("trash") { TrashScreen(vm, nav) }
         }
     }
@@ -113,8 +150,15 @@ fun HomeScreen(vm: MainViewModel, nav: NavController) {
     val ctx = LocalContext.current
     val books by vm.books.collectAsState()
     val banks by vm.banks.collectAsState()
+    val sort by vm.sort.collectAsState()
     val bankMap = remember(banks) { banks.associateBy { it.id } }
+    // Sổ đã tất toán luôn nằm cuối, các sổ còn lại sắp theo kiểu đã chọn.
+    val sortedBooks = remember(books, sort) {
+        books.sortedWith(compareBy<SavingsBook> { it.settled }.then(sort.comparator()))
+    }
     var menu by remember { mutableStateOf(false) }
+    var sortMenu by remember { mutableStateOf(false) }
+    var showTotal by rememberSaveable { mutableStateOf(false) } // mặc định ẩn
     var pendingImport by remember { mutableStateOf<Uri?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -138,41 +182,55 @@ fun HomeScreen(vm: MainViewModel, nav: NavController) {
             TopAppBar(
                 title = { Text("Sổ tiết kiệm") },
                 actions = {
-                    IconButton(onClick = { menu = true }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "Menu")
-                    }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("Ngân hàng") }, onClick = {
-                            menu = false; nav.navigate("banks")
-                        })
-                        DropdownMenuItem(text = { Text("Thùng rác") }, onClick = {
-                            menu = false; nav.navigate("trash")
-                        })
-                        DropdownMenuItem(text = { Text("Xuất dữ liệu (.zip)") }, onClick = {
-                            menu = false
-                            exportLauncher.launch("sotietkiem_${LocalDate.now()}.zip")
-                        })
-                        DropdownMenuItem(text = { Text("Nhập dữ liệu (.zip)") }, onClick = {
-                            menu = false
-                            importLauncher.launch(
-                                arrayOf(
-                                    "application/zip",
-                                    "application/x-zip-compressed",
-                                    "application/octet-stream"
+                    // Nút sắp xếp
+                    Box {
+                        IconButton(onClick = { sortMenu = true }) {
+                            Icon(painterResource(R.drawable.ic_sort), contentDescription = "Sắp xếp")
+                        }
+                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                            SortOrder.values().forEach { s ->
+                                DropdownMenuItem(
+                                    text = { Text((if (s == sort) "✓  " else "     ") + s.label) },
+                                    onClick = { sortMenu = false; vm.setSort(s) }
                                 )
-                            )
-                        })
-                        DropdownMenuItem(text = { Text("Cài đặt thông báo") }, onClick = {
-                            menu = false
-                            openSettings(
-                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                    .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
-                            )
-                        })
-                        DropdownMenuItem(text = { Text("Tối ưu pin (để nhắc đúng giờ)") }, onClick = {
-                            menu = false
-                            openSettings(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                        })
+                            }
+                        }
+                    }
+                    // Menu chính
+                    Box {
+                        IconButton(onClick = { menu = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "Menu")
+                        }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text("Thùng rác") }, onClick = {
+                                menu = false; nav.navigate("trash")
+                            })
+                            DropdownMenuItem(text = { Text("Xuất dữ liệu (.zip)") }, onClick = {
+                                menu = false
+                                exportLauncher.launch("sotietkiem_${LocalDate.now()}.zip")
+                            })
+                            DropdownMenuItem(text = { Text("Nhập dữ liệu (.zip)") }, onClick = {
+                                menu = false
+                                importLauncher.launch(
+                                    arrayOf(
+                                        "application/zip",
+                                        "application/x-zip-compressed",
+                                        "application/octet-stream"
+                                    )
+                                )
+                            })
+                            DropdownMenuItem(text = { Text("Cài đặt thông báo") }, onClick = {
+                                menu = false
+                                openSettings(
+                                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                        .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                                )
+                            })
+                            DropdownMenuItem(text = { Text("Tối ưu pin (để nhắc đúng giờ)") }, onClick = {
+                                menu = false
+                                openSettings(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                            })
+                        }
                     }
                 }
             )
@@ -191,20 +249,41 @@ fun HomeScreen(vm: MainViewModel, nav: NavController) {
             item {
                 val total = books.filter { !it.settled }.sumOf { it.principal }
                 Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("Tổng gốc đang gửi", style = MaterialTheme.typography.labelLarge)
-                        Text(
-                            Fmt.money(total),
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold
-                        )
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Tổng gốc đang gửi", style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                if (showTotal) Fmt.money(total) else "******",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        IconButton(onClick = { showTotal = !showTotal }) {
+                            Icon(
+                                painterResource(
+                                    if (showTotal) R.drawable.ic_visibility_off else R.drawable.ic_visibility
+                                ),
+                                contentDescription = if (showTotal) "Ẩn số tiền" else "Hiện số tiền"
+                            )
+                        }
                     }
                 }
+            }
+            item {
+                Text(
+                    "Sắp xếp: ${sort.label}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
             }
             if (books.isEmpty()) {
                 item { Text("Chưa có sổ nào. Bấm nút + để thêm.", Modifier.padding(8.dp)) }
             }
-            items(books, key = { it.id }) { b ->
+            items(sortedBooks, key = { it.id }) { b ->
                 BookCard(b, bankMap[b.bankId]?.name ?: "—") { nav.navigate("book/${b.id}") }
             }
         }
@@ -464,12 +543,13 @@ private fun BookForm(vm: MainViewModel, nav: NavController, initial: SavingsBook
 @Composable
 fun BanksScreen(vm: MainViewModel, nav: NavController) {
     val banks by vm.banks.collectAsState()
+    val books by vm.books.collectAsState()
     var showDialog by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Bank?>(null) }
     var deleting by remember { mutableStateOf<Bank?>(null) }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Ngân hàng") }, navigationIcon = { BackIcon(nav) }) },
+        topBar = { TopAppBar(title = { Text("Ngân hàng") }) },
         floatingActionButton = {
             FloatingActionButton(onClick = { editing = null; showDialog = true }) {
                 Icon(Icons.Default.Add, contentDescription = "Thêm ngân hàng")
@@ -487,7 +567,13 @@ fun BanksScreen(vm: MainViewModel, nav: NavController) {
             items(banks, key = { it.id }) { b ->
                 Card(Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(b.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
+                            Text(b.name, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "${books.count { it.bankId == b.id }} sổ",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                         IconButton(onClick = { editing = b; showDialog = true }) {
                             Icon(Icons.Default.Edit, contentDescription = "Sửa")
                         }

@@ -1,6 +1,7 @@
 package com.example.savingsbook
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -16,6 +17,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val banks = repo.banks.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val books = repo.activeBooks.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val trash = repo.trashBooks.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    /** Kiểu sắp xếp danh sách sổ (được nhớ lại sau khi tắt app). */
+    val sort = MutableStateFlow(SortOrder.from(prefs.getString("sort", null)))
+
+    fun setSort(s: SortOrder) {
+        sort.value = s
+        prefs.edit().putString("sort", s.name).apply()
+    }
 
     /** Thông báo ngắn hiển thị bằng Snackbar. */
     val message = MutableStateFlow<String?>(null)

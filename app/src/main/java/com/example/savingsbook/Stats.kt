@@ -1,0 +1,245 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package com.example.savingsbook
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+private data class BankTotal(val name: String, val total: Long, val count: Int)
+
+private val chartColors = listOf(
+    Color(0xFF16A68D), Color(0xFF3F7CAC), Color(0xFFF5B82E), Color(0xFFE4572E),
+    Color(0xFF7B5EA7), Color(0xFF2E9CCA), Color(0xFF8AB06E), Color(0xFFD17A9B)
+)
+
+private const val HIDDEN = "******"
+
+@Composable
+fun StatsScreen(vm: MainViewModel) {
+    val books by vm.books.collectAsState()
+    val banks by vm.banks.collectAsState()
+    var show by rememberSaveable { mutableStateOf(false) } // mặc định ẩn số tiền
+
+    val active = remember(books) { books.filter { !it.settled } }
+    val data = remember(active, banks) {
+        banks.map { b ->
+            val list = active.filter { it.bankId == b.id }
+            BankTotal(b.name, list.sumOf { it.principal }, list.size)
+        }.filter { it.total > 0 }.sortedByDescending { it.total }
+    }
+    val total = active.sumOf { it.principal }
+    val interest = active.sumOf { it.expectedInterest }
+    val maxV = data.maxOfOrNull { it.total } ?: 1L
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Thống kê") },
+                actions = {
+                    IconButton(onClick = { show = !show }) {
+                        Icon(
+                            painterResource(
+                                if (show) R.drawable.ic_visibility_off else R.drawable.ic_visibility
+                            ),
+                            contentDescription = if (show) "Ẩn số tiền" else "Hiện số tiền"
+                        )
+                    }
+                }
+            )
+        }
+    ) { pad ->
+        LazyColumn(
+            modifier = Modifier.padding(pad).fillMaxSize(),
+            contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatCard("Tổng gốc", if (show) Fmt.compact(total) else HIDDEN, Modifier.weight(1f))
+                    StatCard("Lãi dự kiến", if (show) Fmt.compact(interest) else HIDDEN, Modifier.weight(1f))
+                    StatCard("Số sổ", "${active.size}", Modifier.weight(1f))
+                }
+            }
+
+            if (data.isEmpty()) {
+                item {
+                    Text(
+                        "Chưa có dữ liệu để thống kê. Hãy thêm sổ tiết kiệm đang gửi.",
+                        Modifier.padding(8.dp)
+                    )
+                }
+            } else {
+                item {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(
+                                "Số tiền gửi theo ngân hàng",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "Chỉ tính sổ đang gửi (chưa tất toán)",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            BarChart(data, maxV, show)
+                        }
+                    }
+                }
+                item {
+                    Text(
+                        "Chi tiết",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                itemsIndexed(data) { i, d ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier.size(14.dp)
+                                    .background(chartColors[i % chartColors.size], CircleShape)
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(d.name, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "${d.count} sổ • ${Fmt.percent(d.total, total)}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            Text(
+                                if (show) Fmt.money(d.total) else HIDDEN,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
+    Card(modifier) {
+        Column(Modifier.padding(12.dp)) {
+            Text(label, style = MaterialTheme.typography.labelMedium)
+            Text(
+                value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun BarChart(data: List<BankTotal>, maxV: Long, show: Boolean) {
+    val chartH = 200.dp
+    val labelH = 24.dp
+    val barAreaH = chartH - labelH
+    val gridColor = MaterialTheme.colorScheme.outlineVariant
+
+    Box(Modifier.fillMaxWidth()) {
+        // đường kẻ ngang làm nền
+        Canvas(Modifier.fillMaxWidth().height(chartH)) {
+            val areaH = barAreaH.toPx()
+            val bottom = size.height
+            for (i in 0..4) {
+                val y = bottom - areaH * i / 4f
+                drawLine(
+                    color = gridColor,
+                    start = Offset(0f, y),
+                    end = Offset(size.width, y),
+                    strokeWidth = if (i == 0) 2f else 1f
+                )
+            }
+        }
+
+        // các cột (cuộn ngang khi có nhiều ngân hàng)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            data.forEachIndexed { i, d ->
+                val ratio = d.total.toFloat() / maxV.toFloat()
+                val barH = (barAreaH.value * ratio).coerceAtLeast(4f).dp
+                Column(Modifier.width(76.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier.fillMaxWidth().height(chartH),
+                        contentAlignment = Alignment.BottomCenter
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                if (show) Fmt.compact(d.total) else "***",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(bottom = 4.dp)
+                            )
+                            Box(
+                                Modifier.width(36.dp).height(barH).background(
+                                    chartColors[i % chartColors.size],
+                                    RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)
+                                )
+                            )
+                        }
+                    }
+                    Text(
+                        d.name,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+            }
+        }
+    }
+}
