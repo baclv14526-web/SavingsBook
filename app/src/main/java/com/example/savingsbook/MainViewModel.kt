@@ -65,6 +65,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteForever(b: SavingsBook) = viewModelScope.launch { repo.deleteForever(b) }
 
+    fun addToCalendar(b: SavingsBook, bankName: String) = viewModelScope.launch(Dispatchers.IO) {
+        message.value = CalendarHelper.addMaturityEvent(getApplication(), b, bankName)
+    }
+
     fun export(uri: Uri) = viewModelScope.launch(Dispatchers.IO) {
         try {
             val (b, k) = repo.snapshot()

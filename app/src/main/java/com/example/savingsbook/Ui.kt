@@ -36,6 +36,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -156,6 +157,16 @@ fun HomeScreen(vm: MainViewModel, nav: NavController) {
     val sortedBooks = remember(books, sort) {
         books.sortedWith(compareBy<SavingsBook> { it.settled }.then(sort.comparator()))
     }
+    var typeFilter by rememberSaveable { mutableStateOf("ALL") }
+    val paperCount = books.count { it.type == BookType.PAPER }
+    val onlineCount = books.size - paperCount
+    val shownBooks = remember(sortedBooks, typeFilter) {
+        when (typeFilter) {
+            "PAPER" -> sortedBooks.filter { it.type == BookType.PAPER }
+            "ONLINE" -> sortedBooks.filter { it.type == BookType.ONLINE }
+            else -> sortedBooks
+        }
+    }
     var menu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     var showTotal by rememberSaveable { mutableStateOf(false) } // mặc định ẩn
@@ -241,9 +252,26 @@ fun HomeScreen(vm: MainViewModel, nav: NavController) {
             }
         }
     ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(
+                "ALL" to "Tất cả (${books.size})",
+                "PAPER" to "Sổ giấy ($paperCount)",
+                "ONLINE" to "Online ($onlineCount)"
+            ).forEach { (key, label) ->
+                FilterChip(
+                    selected = typeFilter == key,
+                    onClick = { typeFilter = key },
+                    label = { Text(label) }
+                )
+            }
+        }
         LazyColumn(
-            modifier = Modifier.padding(pad).fillMaxSize(),
-            contentPadding = PaddingValues(12.dp),
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item {
@@ -283,9 +311,13 @@ fun HomeScreen(vm: MainViewModel, nav: NavController) {
             if (books.isEmpty()) {
                 item { Text("Chưa có sổ nào. Bấm nút + để thêm.", Modifier.padding(8.dp)) }
             }
-            items(sortedBooks, key = { it.id }) { b ->
+            if (books.isNotEmpty() && shownBooks.isEmpty()) {
+                item { Text("Không có sổ thuộc loại này.", Modifier.padding(8.dp)) }
+            }
+            items(shownBooks, key = { it.id }) { b ->
                 BookCard(b, bankMap[b.bankId]?.name ?: "—") { nav.navigate("book/${b.id}") }
             }
+        }
         }
     }
 
@@ -377,6 +409,19 @@ private fun BookForm(vm: MainViewModel, nav: NavController, initial: SavingsBook
         LocalDate.ofEpochDay(start).plusMonths(termV.toLong()).toEpochDay() else null
     val interest = if (principalV != null && rateV != null && termV != null)
         (principalV * rateV / 100.0 * termV / 12.0).toLong() else null
+
+    fun addToCalendar() {
+        if (initial == null) return
+        val bankName = banks.find { it.id == initial.bankId }?.name ?: initial.name
+        vm.addToCalendar(initial, bankName)
+    }
+
+    val calendarPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        if (result.values.all { it }) addToCalendar()
+        else vm.message.value = "Cần cấp quyền Lịch để tạo sự kiện"
+    }
 
     fun pickDate() {
         val d = LocalDate.ofEpochDay(start)
@@ -510,6 +555,16 @@ private fun BookForm(vm: MainViewModel, nav: NavController, initial: SavingsBook
                     onClick = { vm.setSettled(initial, !initial.settled); nav.popBackStack() }
                 ) { Text(if (initial.settled) "Mở lại sổ (chưa tất toán)" else "Đánh dấu đã tất toán") }
 
+                if (!initial.settled) {
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            if (CalendarHelper.hasPermission(ctx)) addToCalendar()
+                            else calendarPermLauncher.launch(CalendarHelper.PERMISSIONS)
+                        }
+                    ) { Text("Thêm nhắc vào Google Calendar") }
+                }
+
                 OutlinedButton(
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.outlinedButtonColors(
@@ -561,6 +616,14 @@ fun BanksScreen(vm: MainViewModel, nav: NavController) {
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            item {
+                Text(
+                    "Tổng số: ${banks.size} ngân hàng",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
             if (banks.isEmpty()) {
                 item { Text("Chưa có ngân hàng. Bấm nút + để thêm.", Modifier.padding(8.dp)) }
             }
