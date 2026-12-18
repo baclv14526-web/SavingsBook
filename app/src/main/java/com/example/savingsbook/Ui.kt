@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -50,6 +52,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -399,6 +402,7 @@ private fun BookForm(vm: MainViewModel, nav: NavController, initial: SavingsBook
     var note by remember { mutableStateOf(initial?.note ?: "") }
     var bankMenu by remember { mutableStateOf(false) }
     var confirmTrash by remember { mutableStateOf(false) }
+    var addCal by remember { mutableStateOf(initial == null) } // sổ mới: mặc định tạo nhắc lịch
 
     val effBankId = bankId ?: banks.firstOrNull()?.id
     val effBank = banks.find { it.id == effBankId }
@@ -421,6 +425,47 @@ private fun BookForm(vm: MainViewModel, nav: NavController, initial: SavingsBook
     ) { result ->
         if (result.values.all { it }) addToCalendar()
         else vm.message.value = "Cần cấp quyền Lịch để tạo sự kiện"
+    }
+
+    val formOk = name.isNotBlank() && effBankId != null && principalV != null && principalV > 0 &&
+        rateV != null && termV != null && termV > 0
+
+    fun doSave() {
+        if (name.isBlank() || effBankId == null || principalV == null || principalV <= 0 ||
+            rateV == null || termV == null || termV <= 0
+        ) {
+            vm.message.value = "Vui lòng nhập đủ: ngân hàng, tên sổ, tiền gốc, lãi suất, kỳ hạn"
+            return
+        }
+        val base = initial ?: SavingsBook(
+            bankId = effBankId, name = "", type = type, principal = 0,
+            interestRate = 0.0, termMonths = 1, startDate = start, maturityDate = 0
+        )
+        val toSave = base.copy(
+            bankId = effBankId, name = name.trim(), type = type,
+            accountNumber = account.trim(), principal = principalV,
+            interestRate = rateV, termMonths = termV,
+            startDate = start, note = note.trim()
+        )
+        vm.saveBook(toSave)
+        if (addCal && !toSave.settled) {
+            val maturityDay = LocalDate.ofEpochDay(start).plusMonths(termV.toLong()).toEpochDay()
+            vm.addToCalendar(
+                toSave.copy(maturityDate = maturityDay),
+                banks.find { it.id == effBankId }?.name ?: toSave.name
+            )
+        }
+        nav.popBackStack()
+    }
+
+    val savePermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        if (!result.values.all { it }) {
+            addCal = false
+            vm.message.value = "Chưa cấp quyền Lịch: sổ vẫn được lưu nhưng không tạo nhắc lịch"
+        }
+        doSave()
     }
 
     fun pickDate() {
@@ -524,27 +569,27 @@ private fun BookForm(vm: MainViewModel, nav: NavController, initial: SavingsBook
                 label = { Text("Ghi chú") }, modifier = Modifier.fillMaxWidth()
             )
 
+            if (initial?.settled != true) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = addCal, onCheckedChange = { addCal = it })
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text("Tạo nhắc trong Google Calendar khi lưu")
+                        Text(
+                            "Sự kiện lúc 6:00 sáng ngày đến hạn, tên = tên ngân hàng",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+
             Button(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
-                    if (name.isBlank() || effBankId == null || principalV == null || principalV <= 0 ||
-                        rateV == null || termV == null || termV <= 0
-                    ) {
-                        vm.message.value = "Vui lòng nhập đủ: ngân hàng, tên sổ, tiền gốc, lãi suất, kỳ hạn"
+                    if (formOk && addCal && initial?.settled != true && !CalendarHelper.hasPermission(ctx)) {
+                        savePermLauncher.launch(CalendarHelper.PERMISSIONS)
                     } else {
-                        val base = initial ?: SavingsBook(
-                            bankId = effBankId, name = "", type = type, principal = 0,
-                            interestRate = 0.0, termMonths = 1, startDate = start, maturityDate = 0
-                        )
-                        vm.saveBook(
-                            base.copy(
-                                bankId = effBankId, name = name.trim(), type = type,
-                                accountNumber = account.trim(), principal = principalV,
-                                interestRate = rateV, termMonths = termV,
-                                startDate = start, note = note.trim()
-                            )
-                        )
-                        nav.popBackStack()
+                        doSave()
                     }
                 }
             ) { Text("Lưu") }
