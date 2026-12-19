@@ -9,6 +9,8 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -79,7 +82,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import java.text.Collator
 import java.time.LocalDate
+import java.util.Locale
+import kotlinx.coroutines.delay
 
 // ───────────────────────── Navigation ─────────────────────────
 
@@ -157,9 +163,13 @@ fun HomeScreen(vm: MainViewModel, nav: NavController) {
     val sort by vm.sort.collectAsState()
     val bankMap = remember(banks) { banks.associateBy { it.id } }
     // Sổ đã tất toán luôn nằm cuối, các sổ còn lại sắp theo kiểu đã chọn.
-    val sortedBooks = remember(books, sort) {
-        books.sortedWith(compareBy<SavingsBook> { it.settled }.then(sort.comparator()))
+    val bankNames = remember(banks) { banks.associate { it.id to it.name } }
+    val sortedBooks = remember(books, sort, bankNames) {
+        books.sortedWith(compareBy<SavingsBook> { it.settled }.then(sort.comparator(bankNames)))
     }
+    val listState = rememberLazyListState()
+    var loading by remember { mutableStateOf(false) }
+    var initialized by remember { mutableStateOf(false) }
     var typeFilter by rememberSaveable { mutableStateOf("ALL") }
     val paperCount = books.count { it.type == BookType.PAPER }
     val onlineCount = books.size - paperCount
@@ -169,6 +179,16 @@ fun HomeScreen(vm: MainViewModel, nav: NavController) {
             "ONLINE" -> sortedBooks.filter { it.type == BookType.ONLINE }
             else -> sortedBooks
         }
+    }
+    // Mỗi lần đổi bộ lọc/kiểu sắp xếp: hiện vòng xoay ngắn rồi đưa danh sách về đầu trang.
+    LaunchedEffect(sort, typeFilter) {
+        if (initialized) {
+            loading = true
+            delay(450)
+            listState.scrollToItem(0)
+            loading = false
+        }
+        initialized = true
     }
     var menu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
@@ -272,8 +292,10 @@ fun HomeScreen(vm: MainViewModel, nav: NavController) {
                 )
             }
         }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -320,6 +342,19 @@ fun HomeScreen(vm: MainViewModel, nav: NavController) {
             items(shownBooks, key = { it.id }) { b ->
                 BookCard(b, bankMap[b.bankId]?.name ?: "—") { nav.navigate("book/${b.id}") }
             }
+        }
+        if (loading) {
+            Box(
+                Modifier.fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    ),
+                contentAlignment = Alignment.Center
+            ) { CircularProgressIndicator() }
+        }
         }
         }
     }
@@ -644,12 +679,53 @@ private fun BookForm(vm: MainViewModel, nav: NavController, initial: SavingsBook
 fun BanksScreen(vm: MainViewModel, nav: NavController) {
     val banks by vm.banks.collectAsState()
     val books by vm.books.collectAsState()
+    val bankSort by vm.bankSort.collectAsState()
+    var bankSortMenu by remember { mutableStateOf(false) }
+    val sortedBanks = remember(banks, books, bankSort) {
+        val collator = Collator.getInstance(Locale("vi", "VN"))
+        val nameAsc = Comparator<Bank> { a, b -> collator.compare(a.name, b.name) }
+        val count = books.groupingBy { it.bankId }.eachCount()
+        val amount = books.filter { !it.settled }
+            .groupBy { it.bankId }.mapValues { e -> e.value.sumOf { it.principal } }
+        val cmp: Comparator<Bank> = when (bankSort) {
+            BankSort.MOST_BOOKS -> compareByDescending<Bank> { count[it.id] ?: 0 }.then(nameAsc)
+            BankSort.FEWEST_BOOKS -> compareBy<Bank> { count[it.id] ?: 0 }.then(nameAsc)
+            BankSort.NAME_ASC -> nameAsc
+            BankSort.NAME_DESC -> nameAsc.reversed()
+            BankSort.AMOUNT_DESC -> compareByDescending<Bank> { amount[it.id] ?: 0L }.then(nameAsc)
+            BankSort.NEWEST -> compareByDescending<Bank> { it.id }
+            BankSort.OLDEST -> compareBy<Bank> { it.id }
+        }
+        banks.sortedWith(cmp)
+    }
     var showDialog by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Bank?>(null) }
     var deleting by remember { mutableStateOf<Bank?>(null) }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Ngân hàng") }) },
+        topBar = {
+            TopAppBar(
+                title = { Text("Ngân hàng") },
+                actions = {
+                    Box {
+                        IconButton(onClick = { bankSortMenu = true }) {
+                            Icon(painterResource(R.drawable.ic_sort), contentDescription = "Sắp xếp")
+                        }
+                        DropdownMenu(
+                            expanded = bankSortMenu,
+                            onDismissRequest = { bankSortMenu = false }
+                        ) {
+                            BankSort.values().forEach { s ->
+                                DropdownMenuItem(
+                                    text = { Text((if (s == bankSort) "✓  " else "     ") + s.label) },
+                                    onClick = { bankSortMenu = false; vm.setBankSort(s) }
+                                )
+                            }
+                        }
+                    }
+                }
+            )
+        },
         floatingActionButton = {
             FloatingActionButton(onClick = { editing = null; showDialog = true }) {
                 Icon(Icons.Default.Add, contentDescription = "Thêm ngân hàng")
@@ -663,7 +739,7 @@ fun BanksScreen(vm: MainViewModel, nav: NavController) {
         ) {
             item {
                 Text(
-                    "Tổng số: ${banks.size} ngân hàng",
+                    "Tổng số: ${banks.size} ngân hàng • ${bankSort.label}",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(horizontal = 4.dp)
@@ -672,7 +748,7 @@ fun BanksScreen(vm: MainViewModel, nav: NavController) {
             if (banks.isEmpty()) {
                 item { Text("Chưa có ngân hàng. Bấm nút + để thêm.", Modifier.padding(8.dp)) }
             }
-            items(banks, key = { it.id }) { b ->
+            items(sortedBanks, key = { it.id }) { b ->
                 Card(Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f).padding(vertical = 12.dp)) {

@@ -14,7 +14,9 @@ import androidx.room.RoomDatabase
 import androidx.room.Update
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
+import java.text.Collator
 import java.time.LocalDate
+import java.util.Locale
 
 enum class BookType(val label: String) {
     PAPER("Sổ giấy"),
@@ -185,22 +187,54 @@ enum class SortOrder(val label: String) {
     MATURITY_FAR("Đáo hạn xa nhất"),
     AMOUNT_DESC("Số tiền lớn → nhỏ"),
     AMOUNT_ASC("Số tiền nhỏ → lớn"),
-    RATE_DESC("Lãi suất cao → thấp"),
-    NAME_ASC("Tên A → Z");
+    RATE_DESC("Lãi suất cao nhất"),
+    RATE_ASC("Lãi suất thấp nhất"),
+    BANK_ASC("Ngân hàng A → Z"),
+    BANK_DESC("Ngân hàng Z → A"),
+    TERM_DESC("Kỳ hạn dài → ngắn"),
+    TERM_ASC("Kỳ hạn ngắn → dài"),
+    NAME_ASC("Tên sổ A → Z");
 
-    fun comparator(): Comparator<SavingsBook> = when (this) {
-        NEWEST -> compareByDescending<SavingsBook> { it.id }
-        OLDEST -> compareBy<SavingsBook> { it.id }
-        MATURITY_SOON -> compareBy<SavingsBook> { it.maturityDate }
-        MATURITY_FAR -> compareByDescending<SavingsBook> { it.maturityDate }
-        AMOUNT_DESC -> compareByDescending<SavingsBook> { it.principal }
-        AMOUNT_ASC -> compareBy<SavingsBook> { it.principal }
-        RATE_DESC -> compareByDescending<SavingsBook> { it.interestRate }
-        NAME_ASC -> compareBy<SavingsBook> { it.name.lowercase() }
+    fun comparator(bankNames: Map<Long, String>): Comparator<SavingsBook> {
+        val collator = Collator.getInstance(Locale("vi", "VN"))
+        val byMaturity = compareBy<SavingsBook> { it.maturityDate }
+        val byBank = Comparator<SavingsBook> { x, y ->
+            collator.compare(bankNames[x.bankId].orEmpty(), bankNames[y.bankId].orEmpty())
+        }
+        return when (this) {
+            NEWEST -> compareByDescending<SavingsBook> { it.id }
+            OLDEST -> compareBy<SavingsBook> { it.id }
+            MATURITY_SOON -> byMaturity
+            MATURITY_FAR -> compareByDescending<SavingsBook> { it.maturityDate }
+            AMOUNT_DESC -> compareByDescending<SavingsBook> { it.principal }
+            AMOUNT_ASC -> compareBy<SavingsBook> { it.principal }
+            RATE_DESC -> compareByDescending<SavingsBook> { it.interestRate }.then(byMaturity)
+            RATE_ASC -> compareBy<SavingsBook> { it.interestRate }.then(byMaturity)
+            BANK_ASC -> byBank.then(byMaturity)
+            BANK_DESC -> byBank.reversed().then(byMaturity)
+            TERM_DESC -> compareByDescending<SavingsBook> { it.termMonths }.then(byMaturity)
+            TERM_ASC -> compareBy<SavingsBook> { it.termMonths }.then(byMaturity)
+            NAME_ASC -> compareBy<SavingsBook> { it.name.lowercase() }
+        }
     }
 
     companion object {
         fun from(name: String?): SortOrder =
             values().firstOrNull { it.name == name } ?: MATURITY_SOON
+    }
+}
+
+enum class BankSort(val label: String) {
+    MOST_BOOKS("Nhiều sổ nhất"),
+    FEWEST_BOOKS("Ít sổ nhất"),
+    NAME_ASC("Tên A → Z"),
+    NAME_DESC("Tên Z → A"),
+    AMOUNT_DESC("Số tiền đang gửi nhiều → ít"),
+    NEWEST("Mới thêm nhất"),
+    OLDEST("Cũ nhất");
+
+    companion object {
+        fun from(name: String?): BankSort =
+            values().firstOrNull { it.name == name } ?: MOST_BOOKS
     }
 }

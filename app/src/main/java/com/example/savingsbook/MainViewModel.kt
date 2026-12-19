@@ -23,6 +23,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Kiểu sắp xếp danh sách sổ (được nhớ lại sau khi tắt app). */
     val sort = MutableStateFlow(SortOrder.from(prefs.getString("sort", null)))
 
+    /** Kiểu sắp xếp danh sách ngân hàng (mặc định: nhiều sổ nhất trước). */
+    val bankSort = MutableStateFlow(BankSort.from(prefs.getString("bank_sort", null)))
+
+    fun setBankSort(s: BankSort) {
+        bankSort.value = s
+        prefs.edit().putString("bank_sort", s.name).apply()
+    }
+
     fun setSort(s: SortOrder) {
         sort.value = s
         prefs.edit().putString("sort", s.name).apply()
