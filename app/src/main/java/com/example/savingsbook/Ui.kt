@@ -400,8 +400,14 @@ private fun BookCard(b: SavingsBook, bankName: String, onClick: () -> Unit) {
                 )
             }
             Text("$bankName • ${b.type.label}")
-            Text("Gốc: ${Fmt.money(b.principal)} • ${b.interestRate}%/năm • ${b.termMonths} tháng")
-            Text("Đến hạn: ${Fmt.date(b.maturityDate)} • Lãi dự kiến: ${Fmt.money(b.expectedInterest)}")
+            Text("${b.interestRate}%/năm • ${b.termMonths} tháng • Đến hạn: ${Fmt.date(b.maturityDate)}")
+            Text("Gốc: ${Fmt.money(b.principal)} • Lãi: ${Fmt.money(b.expectedInterest)}")
+            Text(
+                "Tổng khi đến hạn: ${Fmt.money(b.principal + b.expectedInterest)}",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
             if (b.autoRenew) {
                 Text(
                     "Tự động gia hạn: Bật",
@@ -612,8 +618,22 @@ private fun BookForm(vm: MainViewModel, nav: NavController, initial: SavingsBook
                 Text("Ngày gửi: ${Fmt.date(start)}")
             }
 
-            Text("Ngày đến hạn: ${maturity?.let { Fmt.date(it) } ?: "—"}")
-            Text("Lãi dự kiến (lãi đơn): ${interest?.let { Fmt.money(it) } ?: "—"}")
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Ngày đến hạn: ${maturity?.let { Fmt.date(it) } ?: "—"}")
+                    Text("Lãi dự kiến (lãi đơn): ${interest?.let { Fmt.money(it) } ?: "—"}")
+                    Text(
+                        "Tổng tiền khi đến hạn (gốc + lãi)",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Text(
+                        if (principalV != null && interest != null) Fmt.money(principalV + interest) else "—",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
 
             OutlinedTextField(
                 value = note, onValueChange = { note = it },
