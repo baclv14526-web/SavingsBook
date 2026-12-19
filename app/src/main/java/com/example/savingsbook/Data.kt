@@ -1,6 +1,7 @@
 package com.example.savingsbook
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Delete
@@ -11,6 +12,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.room.Update
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
@@ -45,7 +48,10 @@ data class SavingsBook(
     val settled: Boolean = false, // đã tất toán
     val deletedAt: Long? = null,  // != null => đang trong thùng rác
     val notifiedPre: Boolean = false,
-    val notifiedDue: Boolean = false
+    val notifiedDue: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val autoRenew: Boolean = false, // tự động gia hạn khi đến hạn
+    @ColumnInfo(defaultValue = "0") val renewCount: Int = 0,        // số lần đã gia hạn
+    @ColumnInfo(defaultValue = "''") val renewHistory: String = "" // mỗi dòng: lần,ngày gia hạn,ngày đáo hạn mới
 ) {
     /** Lãi dự kiến theo lãi đơn cuối kỳ. */
     val expectedInterest: Long
@@ -109,7 +115,7 @@ interface AppDao {
     suspend fun insertBooks(list: List<SavingsBook>)
 }
 
-@Database(entities = [Bank::class, SavingsBook::class], version = 1, exportSchema = false)
+@Database(entities = [Bank::class, SavingsBook::class], version = 2, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): AppDao
 
@@ -120,7 +126,7 @@ abstract class AppDatabase : RoomDatabase() {
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext, AppDatabase::class.java, "savings.db"
-                ).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
             }
     }
 }
@@ -166,6 +172,43 @@ class Repository(private val db: AppDatabase) {
 
     suspend fun purgeExpired() =
         dao.purgeOlderThan(System.currentTimeMillis() - TRASH_DAYS * DAY_MS)
+
+    /**
+     * Tự động gia hạn: 1 ngày sau ngày đáo hạn, nếu sổ chưa tất toán và đang bật "tự động gia hạn":
+     *  - gốc mới = gốc cũ + lãi của kỳ vừa hết (lãi nhập gốc)
+     *  - kỳ mới có cùng lãi suất và số tháng với kỳ trước, bắt đầu từ ngày đáo hạn cũ.
+     * Nếu app không chạy qua nhiều kỳ, gia hạn bù từng kỳ và ghi từng lần vào lịch sử.
+     * @return danh sách sổ vừa được gia hạn (ở trạng thái mới)
+     */
+    suspend fun renewDue(today: Long): List<SavingsBook> {
+        val result = mutableListOf<SavingsBook>()
+        // chỉ lấy sổ đã quá hạn ít nhất 1 ngày: maturityDate <= today - 1
+        dao.dueBooks(today - 1).filter { it.autoRenew }.forEach { b ->
+            var cur = b
+            var guard = 0
+            while (cur.maturityDate < today && guard++ < 1000) {
+                val from = cur.maturityDate
+                val newPrincipal = cur.principal + cur.expectedInterest
+                val next = LocalDate.ofEpochDay(from).plusMonths(cur.termMonths.toLong()).toEpochDay()
+                val n = cur.renewCount + 1
+                cur = cur.copy(
+                    principal = newPrincipal,
+                    startDate = from,
+                    maturityDate = next,
+                    renewCount = n,
+                    renewHistory = RenewLog.append(
+                        cur.renewHistory,
+                        RenewEntry(n, from + 1, next, cur.principal, newPrincipal)
+                    ),
+                    notifiedPre = false,
+                    notifiedDue = false
+                )
+            }
+            dao.updateBook(cur)
+            result += cur
+        }
+        return result
+    }
 
     suspend fun snapshot(): Pair<List<Bank>, List<SavingsBook>> =
         dao.banksOnce() to dao.allBooksOnce()
@@ -236,5 +279,46 @@ enum class BankSort(val label: String) {
     companion object {
         fun from(name: String?): BankSort =
             values().firstOrNull { it.name == name } ?: MOST_BOOKS
+    }
+}
+
+/**
+ * Một lần gia hạn: số thứ tự, ngày gia hạn (epochDay), ngày đáo hạn mới (epochDay),
+ * gốc trước và gốc sau khi cộng lãi (0 nếu là bản ghi cũ không có thông tin).
+ */
+data class RenewEntry(
+    val count: Int,
+    val date: Long,
+    val newMaturity: Long,
+    val oldPrincipal: Long = 0,
+    val newPrincipal: Long = 0
+)
+
+object RenewLog {
+    fun parse(s: String): List<RenewEntry> =
+        s.lines().mapNotNull { line ->
+            val p = line.split(",")
+            val c = p.getOrNull(0)?.toIntOrNull()
+            val d = p.getOrNull(1)?.toLongOrNull()
+            val m = p.getOrNull(2)?.toLongOrNull()
+            if (c == null || d == null || m == null) null
+            else RenewEntry(
+                c, d, m,
+                p.getOrNull(3)?.toLongOrNull() ?: 0L,
+                p.getOrNull(4)?.toLongOrNull() ?: 0L
+            )
+        }
+
+    fun append(s: String, e: RenewEntry): String {
+        val line = "${e.count},${e.date},${e.newMaturity},${e.oldPrincipal},${e.newPrincipal}"
+        return if (s.isBlank()) line else s + "\n" + line
+    }
+}
+
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE books ADD COLUMN autoRenew INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE books ADD COLUMN renewCount INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE books ADD COLUMN renewHistory TEXT NOT NULL DEFAULT ''")
     }
 }

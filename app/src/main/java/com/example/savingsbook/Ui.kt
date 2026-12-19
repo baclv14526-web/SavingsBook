@@ -402,6 +402,21 @@ private fun BookCard(b: SavingsBook, bankName: String, onClick: () -> Unit) {
             Text("$bankName • ${b.type.label}")
             Text("Gốc: ${Fmt.money(b.principal)} • ${b.interestRate}%/năm • ${b.termMonths} tháng")
             Text("Đến hạn: ${Fmt.date(b.maturityDate)} • Lãi dự kiến: ${Fmt.money(b.expectedInterest)}")
+            if (b.autoRenew) {
+                Text(
+                    "Tự động gia hạn: Bật",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            if (b.renewCount > 0) {
+                val last = RenewLog.parse(b.renewHistory).lastOrNull()
+                Text(
+                    "Lịch sử gia hạn: ${b.renewCount} lần" +
+                        (last?.let { " • gần nhất ${Fmt.date(it.date)}" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
     }
 }
@@ -438,6 +453,7 @@ private fun BookForm(vm: MainViewModel, nav: NavController, initial: SavingsBook
     var bankMenu by remember { mutableStateOf(false) }
     var confirmTrash by remember { mutableStateOf(false) }
     var addCal by remember { mutableStateOf(initial == null) } // sổ mới: mặc định tạo nhắc lịch
+    var autoRenew by remember { mutableStateOf(initial?.autoRenew ?: false) }
 
     val effBankId = bankId ?: banks.firstOrNull()?.id
     val effBank = banks.find { it.id == effBankId }
@@ -480,7 +496,7 @@ private fun BookForm(vm: MainViewModel, nav: NavController, initial: SavingsBook
             bankId = effBankId, name = name.trim(), type = type,
             accountNumber = account.trim(), principal = principalV,
             interestRate = rateV, termMonths = termV,
-            startDate = start, note = note.trim()
+            startDate = start, note = note.trim(), autoRenew = autoRenew
         )
         vm.saveBook(toSave)
         if (addCal && !toSave.settled) {
@@ -603,6 +619,45 @@ private fun BookForm(vm: MainViewModel, nav: NavController, initial: SavingsBook
                 value = note, onValueChange = { note = it },
                 label = { Text("Ghi chú") }, modifier = Modifier.fillMaxWidth()
             )
+
+            if (initial != null && initial.renewCount > 0) {
+                val entries = RenewLog.parse(initial.renewHistory).reversed()
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(
+                            "Lịch sử gia hạn sổ",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text("Đã gia hạn ${initial.renewCount} lần")
+                        entries.forEach { e ->
+                            Text(
+                                "Lần ${e.count} • ${Fmt.date(e.date)}" +
+                                    (if (e.newPrincipal > 0)
+                                        ": gốc ${Fmt.money(e.oldPrincipal)} → ${Fmt.money(e.newPrincipal)},"
+                                    else " →") +
+                                    " đáo hạn mới ${Fmt.date(e.newMaturity)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (initial?.settled != true) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = autoRenew, onCheckedChange = { autoRenew = it })
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Tự động gia hạn khi đến hạn")
+                        Text(
+                            "Sau ngày đáo hạn 1 ngày mà chưa tất toán, app tự gia hạn: gốc mới = gốc + lãi kỳ trước, giữ nguyên lãi suất và số tháng, rồi ghi vào lịch sử gia hạn",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
 
             if (initial?.settled != true) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

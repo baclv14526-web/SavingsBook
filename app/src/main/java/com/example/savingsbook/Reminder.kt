@@ -71,10 +71,20 @@ class ReminderWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
     override suspend fun doWork(): Result {
         val db = AppDatabase.get(applicationContext)
         val dao = db.dao()
-        Repository(db).purgeExpired()
+        val repo = Repository(db)
+        repo.purgeExpired()
 
         val today = LocalDate.now().toEpochDay()
         val banks = dao.banksOnce().associateBy { it.id }
+
+        // Tự động gia hạn các sổ đến hạn (đã bật gạt "tự động gia hạn") trước khi nhắc tất toán.
+        repo.renewDue(today).forEach { b ->
+            Notifier.show(
+                applicationContext, b.id.toInt() + 1_000_000,
+                "Sổ \"${b.name}\" đã tự động gia hạn (lần ${b.renewCount})",
+                "${banks[b.bankId]?.name.orEmpty()} • gốc mới ${Fmt.money(b.principal)} • đáo hạn mới ${Fmt.date(b.maturityDate)}"
+            )
+        }
 
         dao.dueBooks(today + 3).forEach { b ->
             val days = b.maturityDate - today
@@ -84,7 +94,10 @@ class ReminderWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
                 days <= 0 && !b.notifiedDue -> {
                     val title = if (days == 0L) "Sổ \"${b.name}\" đến hạn tất toán hôm nay"
                     else "Sổ \"${b.name}\" đã quá hạn ${-days} ngày"
-                    if (Notifier.show(applicationContext, b.id.toInt(), title, info)) {
+                    val body = if (days == 0L && b.autoRenew)
+                        "$info • Nếu chưa tất toán, sổ sẽ tự gia hạn (gốc + lãi) vào ngày mai"
+                    else info
+                    if (Notifier.show(applicationContext, b.id.toInt(), title, body)) {
                         dao.updateBook(b.copy(notifiedDue = true, notifiedPre = true))
                     }
                 }

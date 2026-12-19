@@ -36,6 +36,9 @@ object Backup {
                         put("deletedAt", b.deletedAt ?: JSONObject.NULL)
                         put("notifiedPre", b.notifiedPre)
                         put("notifiedDue", b.notifiedDue)
+                        put("autoRenew", b.autoRenew)
+                        put("renewCount", b.renewCount)
+                        put("renewHistory", b.renewHistory)
                     })
                 }
             })
@@ -87,7 +90,10 @@ object Backup {
                     settled = o.optBoolean("settled", false),
                     deletedAt = if (o.isNull("deletedAt")) null else o.getLong("deletedAt"),
                     notifiedPre = o.optBoolean("notifiedPre", false),
-                    notifiedDue = o.optBoolean("notifiedDue", false)
+                    notifiedDue = o.optBoolean("notifiedDue", false),
+                    autoRenew = o.optBoolean("autoRenew", false),
+                    renewCount = o.optInt("renewCount", 0),
+                    renewHistory = o.optString("renewHistory", "")
                 )
             }
         }
