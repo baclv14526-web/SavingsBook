@@ -11,12 +11,24 @@ import java.util.zip.ZipOutputStream
 object Backup {
     private const val ENTRY = "data.json"
 
-    fun write(ctx: Context, uri: Uri, banks: List<Bank>, books: List<SavingsBook>) {
+    fun write(
+        ctx: Context, uri: Uri,
+        banks: List<Bank>, books: List<SavingsBook>, history: List<HistoryEntry>
+    ) {
         val root = JSONObject().apply {
             put("version", 1)
             put("exportedAt", System.currentTimeMillis())
             put("banks", JSONArray().also { arr ->
                 banks.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name)) }
+            })
+            put("history", JSONArray().also { arr ->
+                history.forEach { h ->
+                    arr.put(
+                        JSONObject()
+                            .put("id", h.id).put("time", h.time).put("type", h.type.name)
+                            .put("title", h.title).put("detail", h.detail)
+                    )
+                }
             })
             put("books", JSONArray().also { arr ->
                 books.forEach { b ->
@@ -52,7 +64,7 @@ object Backup {
         }
     }
 
-    fun read(ctx: Context, uri: Uri): Pair<List<Bank>, List<SavingsBook>> {
+    fun read(ctx: Context, uri: Uri): BackupData {
         val input = ctx.contentResolver.openInputStream(uri) ?: error("Không mở được file")
         var text: String? = null
         ZipInputStream(input).use { zip ->
@@ -97,6 +109,21 @@ object Backup {
                 )
             }
         }
-        return banks to books
+        val history = if (json.has("history")) {
+            json.getJSONArray("history").let { arr ->
+                (0 until arr.length()).mapNotNull { i ->
+                    val o = arr.getJSONObject(i)
+                    val t = HistoryType.from(o.optString("type")) ?: return@mapNotNull null
+                    HistoryEntry(
+                        id = o.getLong("id"),
+                        time = o.getLong("time"),
+                        type = t,
+                        title = o.getString("title"),
+                        detail = o.optString("detail", "")
+                    )
+                }
+            }
+        } else null
+        return BackupData(banks, books, history)
     }
 }

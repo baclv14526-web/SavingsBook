@@ -107,13 +107,14 @@ fun AppNav(vm: MainViewModel = viewModel()) {
     val tabs = listOf(
         Triple("home", "Sổ tiết kiệm", R.drawable.ic_tab_savings),
         Triple("banks", "Ngân hàng", R.drawable.ic_tab_bank),
-        Triple("stats", "Thống kê", R.drawable.ic_tab_stats)
+        Triple("stats", "Thống kê", R.drawable.ic_tab_stats),
+        Triple("history", "Lịch sử", R.drawable.ic_tab_history)
     )
 
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
-            if (route == "home" || route == "banks" || route == "stats") {
+            if (route == "home" || route == "banks" || route == "stats" || route == "history") {
                 NavigationBar {
                     tabs.forEach { (r, label, icon) ->
                         NavigationBarItem(
@@ -141,6 +142,7 @@ fun AppNav(vm: MainViewModel = viewModel()) {
             ) { e -> BookScreen(vm, e.arguments?.getLong("id") ?: 0L, nav) }
             composable("banks") { BanksScreen(vm, nav) }
             composable("stats") { StatsScreen(vm) }
+            composable("history") { HistoryScreen(vm) }
             composable("trash") { TrashScreen(vm, nav) }
         }
     }

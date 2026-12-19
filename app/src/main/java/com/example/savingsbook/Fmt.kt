@@ -1,7 +1,9 @@
 package com.example.savingsbook
 
 import java.text.NumberFormat
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -12,6 +14,10 @@ object Fmt {
 
     fun money(v: Long): String = nf.format(v) + "đ"
     fun date(epochDay: Long): String = LocalDate.ofEpochDay(epochDay).format(df)
+
+    private val dtf = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
+    fun dateTime(millis: Long): String =
+        Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(dtf)
 
     private fun trim(x: Double, unit: String): String {
         var t = String.format(vi, "%.1f", x)

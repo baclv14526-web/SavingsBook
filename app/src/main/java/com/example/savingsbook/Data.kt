@@ -113,9 +113,37 @@ interface AppDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBooks(list: List<SavingsBook>)
+
+    @Query("SELECT * FROM books WHERE id = :id")
+    suspend fun bookById(id: Long): SavingsBook?
+
+    @Query("SELECT * FROM books WHERE deletedAt IS NOT NULL AND deletedAt < :threshold")
+    suspend fun expiredTrash(threshold: Long): List<SavingsBook>
+
+    // ----- Lịch sử hoạt động -----
+    @Insert
+    suspend fun insertHistory(h: HistoryEntry)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertHistoryList(list: List<HistoryEntry>)
+
+    @Query("SELECT * FROM history ORDER BY time, id")
+    suspend fun allHistoryOnce(): List<HistoryEntry>
+
+    @Query("DELETE FROM history")
+    suspend fun clearHistory()
+
+    @Query("SELECT COUNT(*) FROM history WHERE (:type IS NULL OR type = :type)")
+    suspend fun historyCount(type: String?): Int
+
+    @Query("SELECT * FROM history WHERE (:type IS NULL OR type = :type) ORDER BY time DESC, id DESC LIMIT :limit OFFSET :offset")
+    suspend fun historyPageDesc(type: String?, limit: Int, offset: Int): List<HistoryEntry>
+
+    @Query("SELECT * FROM history WHERE (:type IS NULL OR type = :type) ORDER BY time ASC, id ASC LIMIT :limit OFFSET :offset")
+    suspend fun historyPageAsc(type: String?, limit: Int, offset: Int): List<HistoryEntry>
 }
 
-@Database(entities = [Bank::class, SavingsBook::class], version = 2, exportSchema = false)
+@Database(entities = [Bank::class, SavingsBook::class, HistoryEntry::class], version = 3, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): AppDao
 
@@ -126,13 +154,14 @@ abstract class AppDatabase : RoomDatabase() {
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext, AppDatabase::class.java, "savings.db"
-                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
             }
     }
 }
 
 const val TRASH_DAYS = 30L
 const val DAY_MS = 24L * 60 * 60 * 1000
+const val HISTORY_PAGE_SIZE = 20
 
 class Repository(private val db: AppDatabase) {
     private val dao = db.dao()
@@ -141,37 +170,131 @@ class Repository(private val db: AppDatabase) {
     val activeBooks = dao.activeBooks()
     val trashBooks = dao.trashBooks()
 
+    // ───────── Lịch sử hoạt động ─────────
+
+    suspend fun log(type: HistoryType, title: String, detail: String = "") =
+        dao.insertHistory(
+            HistoryEntry(time = System.currentTimeMillis(), type = type, title = title, detail = detail)
+        )
+
+    suspend fun historyPage(
+        type: HistoryType?, newestFirst: Boolean, page: Int, pageSize: Int
+    ): Pair<List<HistoryEntry>, Int> {
+        val t = type?.name
+        val total = dao.historyCount(t)
+        val offset = page * pageSize
+        val items = if (newestFirst) dao.historyPageDesc(t, pageSize, offset)
+        else dao.historyPageAsc(t, pageSize, offset)
+        return items to total
+    }
+
+    private suspend fun bankName(id: Long): String =
+        dao.banksOnce().find { it.id == id }?.name.orEmpty()
+
+    private fun describe(b: SavingsBook, bank: String): String =
+        "$bank • ${b.type.label} • gốc ${Fmt.money(b.principal)} • lãi ${b.interestRate}%/năm" +
+            " • ${b.termMonths} tháng • đáo hạn ${Fmt.date(b.maturityDate)}"
+
+    private fun diff(o: SavingsBook, n: SavingsBook, oldBank: String, newBank: String): String {
+        val c = mutableListOf<String>()
+        if (o.name != n.name) c += "Tên: ${o.name} → ${n.name}"
+        if (oldBank != newBank) c += "Ngân hàng: $oldBank → $newBank"
+        if (o.type != n.type) c += "Loại: ${o.type.label} → ${n.type.label}"
+        if (o.accountNumber != n.accountNumber) c += "Số sổ: ${o.accountNumber} → ${n.accountNumber}"
+        if (o.principal != n.principal) c += "Gốc: ${Fmt.money(o.principal)} → ${Fmt.money(n.principal)}"
+        if (o.interestRate != n.interestRate) c += "Lãi suất: ${o.interestRate}% → ${n.interestRate}%"
+        if (o.termMonths != n.termMonths) c += "Kỳ hạn: ${o.termMonths} → ${n.termMonths} tháng"
+        if (o.startDate != n.startDate) c += "Ngày gửi: ${Fmt.date(o.startDate)} → ${Fmt.date(n.startDate)}"
+        if (o.autoRenew != n.autoRenew) c += "Tự động gia hạn: ${if (n.autoRenew) "bật" else "tắt"}"
+        if (o.note != n.note) c += "Ghi chú đã thay đổi"
+        return if (c.isEmpty()) "Không có thay đổi" else c.joinToString("; ")
+    }
+
+    // ───────── Ngân hàng ─────────
+
     suspend fun saveBank(b: Bank) {
-        if (b.id == 0L) dao.insertBank(b) else dao.updateBank(b)
+        if (b.id == 0L) {
+            dao.insertBank(b)
+            log(HistoryType.ADD_BANK, b.name)
+        } else {
+            val old = dao.banksOnce().find { it.id == b.id }
+            dao.updateBank(b)
+            log(
+                HistoryType.EDIT_BANK, b.name,
+                if (old != null && old.name != b.name) "Đổi tên: ${old.name} → ${b.name}" else ""
+            )
+        }
     }
 
     /** @return false nếu ngân hàng còn sổ (kể cả trong thùng rác). */
     suspend fun deleteBank(b: Bank): Boolean {
         if (dao.bookCountForBank(b.id) > 0) return false
         dao.deleteBank(b)
+        log(HistoryType.DELETE_BANK, b.name)
         return true
     }
+
+    // ───────── Sổ tiết kiệm ─────────
 
     suspend fun saveBook(b: SavingsBook) {
         val maturity = LocalDate.ofEpochDay(b.startDate)
             .plusMonths(b.termMonths.toLong()).toEpochDay()
         val fixed = b.copy(maturityDate = maturity, notifiedPre = false, notifiedDue = false)
-        if (b.id == 0L) dao.insertBook(fixed) else dao.updateBook(fixed)
+        val newBank = bankName(b.bankId)
+        if (b.id == 0L) {
+            dao.insertBook(fixed)
+            log(HistoryType.ADD_BOOK, fixed.name, describe(fixed, newBank))
+        } else {
+            val old = dao.bookById(b.id)
+            dao.updateBook(fixed)
+            val detail = if (old != null) diff(old, fixed, bankName(old.bankId), newBank)
+            else describe(fixed, newBank)
+            log(HistoryType.EDIT_BOOK, fixed.name, detail)
+        }
     }
 
-    suspend fun setSettled(b: SavingsBook, settled: Boolean) =
+    suspend fun setSettled(b: SavingsBook, settled: Boolean) {
         dao.updateBook(b.copy(settled = settled))
+        val bank = bankName(b.bankId)
+        if (settled) {
+            log(
+                HistoryType.SETTLE, b.name,
+                describe(b, bank) + " • tổng nhận dự kiến ${Fmt.money(b.principal + b.expectedInterest)}"
+            )
+        } else {
+            log(HistoryType.REOPEN, b.name, describe(b, bank))
+        }
+    }
 
-    suspend fun moveToTrash(b: SavingsBook) =
+    suspend fun moveToTrash(b: SavingsBook) {
         dao.updateBook(b.copy(deletedAt = System.currentTimeMillis()))
+        log(HistoryType.TRASH, b.name, describe(b, bankName(b.bankId)))
+    }
 
-    suspend fun restore(b: SavingsBook) =
+    suspend fun restore(b: SavingsBook) {
         dao.updateBook(b.copy(deletedAt = null))
+        log(HistoryType.RESTORE, b.name, describe(b, bankName(b.bankId)))
+    }
 
-    suspend fun deleteForever(b: SavingsBook) = dao.deleteBook(b)
+    suspend fun deleteForever(b: SavingsBook) {
+        dao.deleteBook(b)
+        log(HistoryType.DELETE_FOREVER, b.name, describe(b, bankName(b.bankId)))
+    }
 
-    suspend fun purgeExpired() =
-        dao.purgeOlderThan(System.currentTimeMillis() - TRASH_DAYS * DAY_MS)
+    /** Xóa vĩnh viễn các sổ nằm trong thùng rác quá 30 ngày và ghi vào lịch sử. */
+    suspend fun purgeExpired() {
+        val threshold = System.currentTimeMillis() - TRASH_DAYS * DAY_MS
+        db.withTransaction {
+            val expired = dao.expiredTrash(threshold)
+            if (expired.isNotEmpty()) {
+                val names = dao.banksOnce().associateBy { it.id }
+                dao.purgeOlderThan(threshold)
+                expired.forEach {
+                    log(HistoryType.AUTO_PURGE, it.name, describe(it, names[it.bankId]?.name.orEmpty()))
+                }
+            }
+        }
+    }
 
     /**
      * Tự động gia hạn: 1 ngày sau ngày đáo hạn, nếu sổ chưa tất toán và đang bật "tự động gia hạn":
@@ -182,6 +305,7 @@ class Repository(private val db: AppDatabase) {
      */
     suspend fun renewDue(today: Long): List<SavingsBook> {
         val result = mutableListOf<SavingsBook>()
+        val bankNames = dao.banksOnce().associateBy { it.id }
         // chỉ lấy sổ đã quá hạn ít nhất 1 ngày: maturityDate <= today - 1
         dao.dueBooks(today - 1).filter { it.autoRenew }.forEach { b ->
             var cur = b
@@ -191,6 +315,7 @@ class Repository(private val db: AppDatabase) {
                 val newPrincipal = cur.principal + cur.expectedInterest
                 val next = LocalDate.ofEpochDay(from).plusMonths(cur.termMonths.toLong()).toEpochDay()
                 val n = cur.renewCount + 1
+                val oldPrincipal = cur.principal
                 cur = cur.copy(
                     principal = newPrincipal,
                     startDate = from,
@@ -198,10 +323,16 @@ class Repository(private val db: AppDatabase) {
                     renewCount = n,
                     renewHistory = RenewLog.append(
                         cur.renewHistory,
-                        RenewEntry(n, from + 1, next, cur.principal, newPrincipal)
+                        RenewEntry(n, from + 1, next, oldPrincipal, newPrincipal)
                     ),
                     notifiedPre = false,
                     notifiedDue = false
+                )
+                log(
+                    HistoryType.AUTO_RENEW, cur.name,
+                    "Lần $n • ${bankNames[cur.bankId]?.name.orEmpty()} • gốc ${Fmt.money(oldPrincipal)} → " +
+                        "${Fmt.money(newPrincipal)} • ${cur.interestRate}%/năm • ${cur.termMonths} tháng • " +
+                        "đáo hạn mới ${Fmt.date(next)}"
                 )
             }
             dao.updateBook(cur)
@@ -210,15 +341,22 @@ class Repository(private val db: AppDatabase) {
         return result
     }
 
-    suspend fun snapshot(): Pair<List<Bank>, List<SavingsBook>> =
-        dao.banksOnce() to dao.allBooksOnce()
+    // ───────── Sao lưu ─────────
 
-    suspend fun replaceAll(banks: List<Bank>, books: List<SavingsBook>) {
+    suspend fun snapshot(): BackupData =
+        BackupData(dao.banksOnce(), dao.allBooksOnce(), dao.allHistoryOnce())
+
+    suspend fun replaceAll(d: BackupData) {
         db.withTransaction {
             dao.clearBooks()
             dao.clearBanks()
-            dao.insertBanks(banks)
-            dao.insertBooks(books)
+            dao.insertBanks(d.banks)
+            dao.insertBooks(d.books)
+            // file sao lưu cũ không có lịch sử -> giữ nguyên lịch sử hiện tại
+            if (d.history != null) {
+                dao.clearHistory()
+                dao.insertHistoryList(d.history)
+            }
         }
     }
 }
@@ -320,5 +458,57 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         db.execSQL("ALTER TABLE books ADD COLUMN autoRenew INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE books ADD COLUMN renewCount INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE books ADD COLUMN renewHistory TEXT NOT NULL DEFAULT ''")
+    }
+}
+
+// ───────── Lịch sử hoạt động ─────────
+
+enum class HistoryType(val label: String) {
+    ADD_BOOK("Thêm sổ mới"),
+    EDIT_BOOK("Sửa sổ"),
+    AUTO_RENEW("Tự động gia hạn"),
+    SETTLE("Tất toán sổ"),
+    REOPEN("Mở lại sổ"),
+    TRASH("Chuyển vào thùng rác"),
+    RESTORE("Khôi phục sổ"),
+    DELETE_FOREVER("Xóa vĩnh viễn"),
+    AUTO_PURGE("Tự xóa khỏi thùng rác"),
+    ADD_BANK("Thêm ngân hàng"),
+    EDIT_BANK("Sửa ngân hàng"),
+    DELETE_BANK("Xóa ngân hàng"),
+    EXPORT("Xuất dữ liệu"),
+    IMPORT("Nhập dữ liệu");
+
+    companion object {
+        fun from(name: String?): HistoryType? = values().firstOrNull { it.name == name }
+    }
+}
+
+@Entity(tableName = "history")
+data class HistoryEntry(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val time: Long,            // epoch millis
+    val type: HistoryType,
+    val title: String,         // tên sổ / tên ngân hàng / tiêu đề thao tác
+    val detail: String = ""    // mô tả chi tiết tại thời điểm xảy ra
+)
+
+/** Toàn bộ dữ liệu để sao lưu. history = null nghĩa là file cũ không có lịch sử. */
+data class BackupData(
+    val banks: List<Bank>,
+    val books: List<SavingsBook>,
+    val history: List<HistoryEntry>?
+)
+
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `history` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`time` INTEGER NOT NULL, " +
+                "`type` TEXT NOT NULL, " +
+                "`title` TEXT NOT NULL, " +
+                "`detail` TEXT NOT NULL)"
+        )
     }
 }

@@ -73,15 +73,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteForever(b: SavingsBook) = viewModelScope.launch { repo.deleteForever(b) }
 
+    suspend fun historyPage(type: HistoryType?, newestFirst: Boolean, page: Int) =
+        repo.historyPage(type, newestFirst, page, HISTORY_PAGE_SIZE)
+
     fun addToCalendar(b: SavingsBook, bankName: String) = viewModelScope.launch(Dispatchers.IO) {
         message.value = CalendarHelper.addMaturityEvent(getApplication(), b, bankName)
     }
 
     fun export(uri: Uri) = viewModelScope.launch(Dispatchers.IO) {
         try {
-            val (b, k) = repo.snapshot()
-            Backup.write(getApplication(), uri, b, k)
-            message.value = "Đã xuất ${k.size} sổ, ${b.size} ngân hàng"
+            val d = repo.snapshot()
+            Backup.write(getApplication(), uri, d.banks, d.books, d.history ?: emptyList())
+            val summary = "${d.books.size} sổ, ${d.banks.size} ngân hàng"
+            repo.log(HistoryType.EXPORT, "Xuất dữ liệu ra file .zip", summary)
+            message.value = "Đã xuất $summary"
         } catch (e: Exception) {
             message.value = "Xuất thất bại: ${e.message}"
         }
@@ -89,10 +94,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun import(uri: Uri) = viewModelScope.launch(Dispatchers.IO) {
         try {
-            val (b, k) = Backup.read(getApplication(), uri)
-            repo.replaceAll(b, k)
+            val d = Backup.read(getApplication(), uri)
+            repo.replaceAll(d)
+            val summary = "${d.books.size} sổ, ${d.banks.size} ngân hàng"
+            repo.log(HistoryType.IMPORT, "Nhập dữ liệu từ file .zip", summary)
             refreshReminders()
-            message.value = "Đã nhập ${k.size} sổ, ${b.size} ngân hàng"
+            message.value = "Đã nhập $summary"
         } catch (e: Exception) {
             message.value = "Nhập thất bại: ${e.message}"
         }
