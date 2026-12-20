@@ -201,6 +201,10 @@ fun HomeScreen(vm: MainViewModel, nav: NavController) {
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri -> if (uri != null) vm.export(uri) }
 
+    val excelLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(ExcelExport.MIME)
+    ) { uri -> if (uri != null) vm.exportExcel(uri) }
+
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri != null) pendingImport = uri }
@@ -238,6 +242,10 @@ fun HomeScreen(vm: MainViewModel, nav: NavController) {
                             Icon(Icons.Default.MoreVert, contentDescription = "Menu")
                         }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text("Xuất Excel (.xlsx)") }, onClick = {
+                                menu = false
+                                excelLauncher.launch("sotietkiem_${LocalDate.now()}.xlsx")
+                            })
                             DropdownMenuItem(text = { Text("Thùng rác") }, onClick = {
                                 menu = false; nav.navigate("trash")
                             })

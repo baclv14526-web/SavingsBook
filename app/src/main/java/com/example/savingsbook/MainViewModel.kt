@@ -80,6 +80,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         message.value = CalendarHelper.addMaturityEvent(getApplication(), b, bankName)
     }
 
+    /** Xuất danh sách sổ (không gồm sổ trong thùng rác) ra file Excel, theo thứ tự đang chọn. */
+    fun exportExcel(uri: Uri) = viewModelScope.launch(Dispatchers.IO) {
+        try {
+            val snap = repo.snapshot()
+            val names = snap.banks.associate { it.id to it.name }
+            val rows = snap.books.filter { it.deletedAt == null }
+                .sortedWith(compareBy<SavingsBook> { it.settled }.then(sort.value.comparator(names)))
+            ExcelExport.write(getApplication(), uri, rows, names)
+            repo.log(HistoryType.EXPORT, "Xuất danh sách sổ ra file Excel", "${rows.size} sổ")
+            message.value = "Đã xuất ${rows.size} sổ ra file Excel"
+        } catch (e: Exception) {
+            message.value = "Xuất Excel thất bại: ${e.message}"
+        }
+    }
+
     fun export(uri: Uri) = viewModelScope.launch(Dispatchers.IO) {
         try {
             val d = repo.snapshot()
