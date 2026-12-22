@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -56,6 +58,9 @@ private val chartColors = listOf(
 
 private const val HIDDEN = "******"
 
+private val PAPER_COLOR = Color(0xFFF5B82E)
+private val ONLINE_COLOR = Color(0xFF3F7CAC)
+
 @Composable
 fun StatsScreen(vm: MainViewModel) {
     val books by vm.books.collectAsState()
@@ -72,6 +77,10 @@ fun StatsScreen(vm: MainViewModel) {
     val total = active.sumOf { it.principal }
     val interest = active.sumOf { it.expectedInterest }
     val maxV = data.maxOfOrNull { it.total } ?: 1L
+    val paperBooks = active.filter { it.type == BookType.PAPER }
+    val onlineBooks = active.filter { it.type == BookType.ONLINE }
+    val paperTotal = paperBooks.sumOf { it.principal }
+    val onlineTotal = onlineBooks.sumOf { it.principal }
 
     Scaffold(
         topBar = {
@@ -100,6 +109,48 @@ fun StatsScreen(vm: MainViewModel) {
                     StatCard("Tổng gốc", if (show) Fmt.compact(total) else HIDDEN, Modifier.weight(1f))
                     StatCard("Lãi dự kiến", if (show) Fmt.compact(interest) else HIDDEN, Modifier.weight(1f))
                     StatCard("Số sổ", "${active.size}", Modifier.weight(1f))
+                }
+            }
+
+            if (total > 0) {
+                item {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(
+                                "Sổ giấy và sổ online",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "Chỉ tính sổ đang gửi (chưa tất toán)",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            // thanh tỷ lệ
+                            Row(
+                                Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp))
+                            ) {
+                                if (paperTotal > 0) {
+                                    Box(Modifier.weight(paperTotal.toFloat()).fillMaxHeight().background(PAPER_COLOR))
+                                }
+                                if (onlineTotal > 0) {
+                                    Box(Modifier.weight(onlineTotal.toFloat()).fillMaxHeight().background(ONLINE_COLOR))
+                                }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            TypeRow(
+                                PAPER_COLOR, BookType.PAPER.label, paperBooks.size,
+                                if (show) Fmt.money(paperTotal) else HIDDEN,
+                                Fmt.percent(paperTotal, total)
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            TypeRow(
+                                ONLINE_COLOR, BookType.ONLINE.label, onlineBooks.size,
+                                if (show) Fmt.money(onlineTotal) else HIDDEN,
+                                Fmt.percent(onlineTotal, total)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -240,6 +291,22 @@ private fun BarChart(data: List<BankTotal>, maxV: Long, show: Boolean) {
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TypeRow(color: Color, label: String, count: Int, amount: String, percent: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(14.dp).background(color, CircleShape))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.titleSmall)
+            Text("$count sổ", style = MaterialTheme.typography.bodySmall)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(amount, fontWeight = FontWeight.Bold)
+            Text(percent, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
