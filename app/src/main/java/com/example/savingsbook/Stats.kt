@@ -48,6 +48,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.time.LocalDate
+import java.time.YearMonth
 
 private data class BankTotal(val name: String, val total: Long, val count: Int)
 
@@ -81,6 +83,15 @@ fun StatsScreen(vm: MainViewModel) {
     val onlineBooks = active.filter { it.type == BookType.ONLINE }
     val paperTotal = paperBooks.sumOf { it.principal }
     val onlineTotal = onlineBooks.sumOf { it.principal }
+
+    // Dự kiến nhận (gốc + lãi) theo tháng/năm đáo hạn, chỉ tính sổ đang gửi
+    val now = LocalDate.now()
+    val thisMonth = YearMonth.from(now)
+    val nextMonth = thisMonth.plusMonths(1)
+    fun matMonth(b: SavingsBook) = YearMonth.from(LocalDate.ofEpochDay(b.maturityDate))
+    val monthBooks = active.filter { matMonth(it) == thisMonth }
+    val nextMonthBooks = active.filter { matMonth(it) == nextMonth }
+    val yearBooks = active.filter { matMonth(it).year == now.year }
 
     Scaffold(
         topBar = {
@@ -154,6 +165,35 @@ fun StatsScreen(vm: MainViewModel) {
                 }
             }
 
+            if (active.isNotEmpty()) {
+                item {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column {
+                                Text(
+                                    "Dự kiến nhận khi đến hạn (gốc + lãi)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    "Tính theo ngày đáo hạn của các sổ đang gửi",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            MaturityRow(
+                                "Tháng này (${String.format("%02d/%d", thisMonth.monthValue, thisMonth.year)})",
+                                monthBooks, show
+                            )
+                            MaturityRow(
+                                "Tháng sau (${String.format("%02d/%d", nextMonth.monthValue, nextMonth.year)})",
+                                nextMonthBooks, show
+                            )
+                            MaturityRow("Cả năm ${now.year}", yearBooks, show)
+                        }
+                    }
+                }
+            }
+
             if (data.isEmpty()) {
                 item {
                     Text(
@@ -195,7 +235,7 @@ fun StatsScreen(vm: MainViewModel) {
                             )
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(d.name, style = MaterialTheme.typography.titleMedium)
+                                Text("${i + 1}. ${d.name}", style = MaterialTheme.typography.titleMedium)
                                 Text(
                                     "${d.count} sổ • ${Fmt.percent(d.total, total)}",
                                     style = MaterialTheme.typography.bodySmall
@@ -308,5 +348,30 @@ private fun TypeRow(color: Color, label: String, count: Int, amount: String, per
             Text(amount, fontWeight = FontWeight.Bold)
             Text(percent, style = MaterialTheme.typography.bodySmall)
         }
+    }
+}
+
+@Composable
+private fun MaturityRow(label: String, books: List<SavingsBook>, show: Boolean) {
+    val principal = books.sumOf { it.principal }
+    val interest = books.sumOf { it.expectedInterest }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.titleSmall)
+            Text(
+                "${books.size} sổ đến hạn" +
+                    if (show && books.isNotEmpty())
+                        " • gốc ${Fmt.money(principal)} + lãi ${Fmt.money(interest)}"
+                    else "",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (show) Fmt.money(principal + interest) else HIDDEN,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary
+        )
     }
 }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -833,9 +834,16 @@ fun BanksScreen(vm: MainViewModel, nav: NavController) {
             if (banks.isEmpty()) {
                 item { Text("Chưa có ngân hàng. Bấm nút + để thêm.", Modifier.padding(8.dp)) }
             }
-            items(sortedBanks, key = { it.id }) { b ->
+            itemsIndexed(sortedBanks, key = { _, b -> b.id }) { index, b ->
                 Card(Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "${index + 1}.",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.width(36.dp)
+                        )
                         Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
                             Text(b.name, style = MaterialTheme.typography.titleMedium)
                             Text(
