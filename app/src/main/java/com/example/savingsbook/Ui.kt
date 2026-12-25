@@ -311,14 +311,20 @@ fun HomeScreen(vm: MainViewModel, nav: NavController) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item {
-                val total = books.filter { !it.settled }.sumOf { it.principal }
+                // Tổng tiền theo bộ lọc đang chọn: Tất cả / Sổ giấy / Online
+                val total = shownBooks.filter { !it.settled }.sumOf { it.principal }
+                val totalLabel = when (typeFilter) {
+                    "PAPER" -> "Tổng gốc đang gửi • Sổ giấy"
+                    "ONLINE" -> "Tổng gốc đang gửi • Sổ online"
+                    else -> "Tổng gốc đang gửi • Tất cả"
+                }
                 Card(Modifier.fillMaxWidth()) {
                     Row(
                         Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("Tổng gốc đang gửi", style = MaterialTheme.typography.labelLarge)
+                            Text(totalLabel, style = MaterialTheme.typography.labelLarge)
                             Text(
                                 if (showTotal) Fmt.money(total) else "******",
                                 style = MaterialTheme.typography.headlineSmall,
