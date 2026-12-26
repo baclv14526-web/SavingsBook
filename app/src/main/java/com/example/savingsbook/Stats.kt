@@ -189,6 +189,40 @@ fun StatsScreen(vm: MainViewModel) {
                                 nextMonthBooks, show
                             )
                             MaturityRow("Cả năm ${now.year}", yearBooks, show)
+
+                            // Dòng tổng hợp nổi bật: toàn bộ gốc đang gửi + toàn bộ lãi dự kiến đến khi tất toán
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    "Số tiền dự kiến có được",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    "= tổng gốc các sổ đang gửi + tổng lãi dự kiến đến khi tất toán",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    if (show) Fmt.money(total + interest) else HIDDEN,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                if (show) {
+                                    Text(
+                                        "Gốc ${Fmt.money(total)} + lãi ${Fmt.money(interest)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            }
                         }
                     }
                 }
