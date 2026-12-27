@@ -356,8 +356,8 @@ fun HomeScreen(vm: MainViewModel, nav: NavController) {
             if (books.isNotEmpty() && shownBooks.isEmpty()) {
                 item { Text("Không có sổ thuộc loại này.", Modifier.padding(8.dp)) }
             }
-            items(shownBooks, key = { it.id }) { b ->
-                BookCard(b, bankMap[b.bankId]?.name ?: "—") { nav.navigate("book/${b.id}") }
+            itemsIndexed(shownBooks, key = { _, b -> b.id }) { index, b ->
+                BookCard(index + 1, b, bankMap[b.bankId]?.name ?: "—") { nav.navigate("book/${b.id}") }
             }
         }
         if (loading) {
@@ -390,7 +390,7 @@ fun HomeScreen(vm: MainViewModel, nav: NavController) {
 }
 
 @Composable
-private fun BookCard(b: SavingsBook, bankName: String, onClick: () -> Unit) {
+private fun BookCard(number: Int, b: SavingsBook, bankName: String, onClick: () -> Unit) {
     val daysLeft = b.maturityDate - LocalDate.now().toEpochDay()
     val status = when {
         b.settled -> "Đã tất toán"
@@ -404,7 +404,7 @@ private fun BookCard(b: SavingsBook, bankName: String, onClick: () -> Unit) {
         Column(Modifier.padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    b.name,
+                    "$number. ${b.name}",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
