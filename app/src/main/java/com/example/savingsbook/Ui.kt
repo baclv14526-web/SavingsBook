@@ -144,6 +144,7 @@ fun AppNav(vm: MainViewModel = viewModel()) {
             composable("banks") { BanksScreen(vm, nav) }
             composable("stats") { StatsScreen(vm) }
             composable("history") { HistoryScreen(vm) }
+            composable("security") { SecurityScreen(vm, nav) }
             composable("trash") { TrashScreen(vm, nav) }
         }
     }
@@ -263,6 +264,9 @@ fun HomeScreen(vm: MainViewModel, nav: NavController) {
                                         "application/octet-stream"
                                     )
                                 )
+                            })
+                            DropdownMenuItem(text = { Text("Bảo mật (PIN / vân tay)") }, onClick = {
+                                menu = false; nav.navigate("security")
                             })
                             DropdownMenuItem(text = { Text("Cài đặt thông báo") }, onClick = {
                                 menu = false
